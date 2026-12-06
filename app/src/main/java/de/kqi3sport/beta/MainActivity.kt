@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.graphics.Color
 import android.widget.*
-import android.view.ViewGroup
 
 class MainActivity : Activity() {
 
@@ -25,7 +24,7 @@ class MainActivity : Activity() {
     private val foundDevices =
         linkedMapOf<String, BluetoothDevice>()
 
-    private val bg = Color.rgb(12, 17, 27)
+    private val dark = Color.rgb(12, 17, 27)
     private val panel = Color.rgb(27, 36, 51)
     private val blue = Color.rgb(52, 140, 255)
 
@@ -37,16 +36,20 @@ class MainActivity : Activity() {
             newState: Int
         ) {
             runOnUiThread {
-                if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    status.text = "Verbunden! Suche Dienste ..."
+                if (statusCode == BluetoothGatt.GATT_SUCCESS &&
+                    newState == BluetoothProfile.STATE_CONNECTED
+                ) {
+                    status.text = "Verbunden! Dienste werden gesucht ..."
                     try {
                         bluetoothGatt.discoverServices()
-                    } catch (e: SecurityException) {
+                    } catch (_: SecurityException) {
                         status.text = "Bluetooth-Berechtigung fehlt."
                     }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     status.text = "Verbindung getrennt."
                     gatt = null
+                } else if (statusCode != BluetoothGatt.GATT_SUCCESS) {
+                    status.text = "Verbindungsfehler: $statusCode"
                 }
             }
         }
@@ -56,27 +59,55 @@ class MainActivity : Activity() {
             statusCode: Int
         ) {
             runOnUiThread {
-                if (statusCode == BluetoothGatt.GATT_SUCCESS) {
-                    status.text =
-                        "Verbunden – ${bluetoothGatt.services.size} Dienste gefunden."
+                list.removeAllViews()
 
-                    list.removeAllViews()
+                if (statusCode != BluetoothGatt.GATT_SUCCESS) {
+                    status.text = "Dienste konnten nicht gelesen werden."
+                    return@runOnUiThread
+                }
 
-                    for (service in bluetoothGatt.services) {
-                        val item = TextView(this@MainActivity).apply {
-                            text = "Dienst:\n${service.uuid}\n" +
-                                "Merkmale: ${service.characteristics.size}"
-                            textSize = 14f
-                            setTextColor(Color.WHITE)
-                            setPadding(14, 14, 14, 14)
-                            setBackgroundColor(panel)
+                status.text =
+                    "Verbunden – ${bluetoothGatt.services.size} Dienste gefunden."
+
+                for (service in bluetoothGatt.services) {
+                    addItem(
+                        "DIENST\n${service.uuid}\n" +
+                        "${service.characteristics.size} Merkmale"
+                    )
+
+                    for (characteristic in service.characteristics) {
+                        val p = characteristic.properties
+                        val properties = mutableListOf<String>()
+
+                        if (p and BluetoothGattCharacteristic.PROPERTY_READ != 0)
+                            properties.add("LESEN")
+
+                        if (p and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
+                            properties.add("SCHREIBEN")
+
+                        if (p and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
+                            properties.add("SCHREIBEN OHNE ANTWORT")
+
+                        if (p and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
+                            properties.add("BENACHRICHTIGUNGEN")
+
+                        if (p and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0)
+                            properties.add("INDICATE")
+
+                        val details = if (properties.isEmpty()) {
+                            "Keine unterstützten Eigenschaften erkannt"
+                        } else {
+                            properties.joinToString(" · ")
                         }
 
-                        list.addView(item)
-                        addSpace(list, 8)
+                        addItem(
+                            "MERKMAL\n${characteristic.uuid}\n$details"
+                        )
                     }
-                } else {
-                    status.text = "Dienste konnten nicht gelesen werden."
+                }
+
+                if (bluetoothGatt.services.isEmpty()) {
+                    addItem("Keine Bluetooth-Dienste gefunden.")
                 }
             }
         }
@@ -85,18 +116,18 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        window.statusBarColor = dark
+        window.navigationBarColor = dark
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 25, 22, 25)
-            setBackgroundColor(bg)
+            setBackgroundColor(dark)
         }
 
         root.addView(label("NIU", 18, blue))
         root.addView(label("KQi3 SPORT", 28, Color.WHITE))
-        root.addView(label("CUSTOM BLUETOOTH", 12, Color.LTGRAY))
+        root.addView(label("CUSTOM BLUETOOTH BETA", 12, Color.LTGRAY))
 
         addSpace(root, 22)
 
@@ -113,7 +144,7 @@ class MainActivity : Activity() {
         root.addView(scanButton)
 
         addSpace(root, 20)
-        root.addView(label("GEFUNDENE GERÄTE", 14, Color.WHITE))
+        root.addView(label("GERÄTE UND BLUETOOTH-DIENSTE", 14, Color.WHITE))
         addSpace(root, 8)
 
         list = LinearLayout(this).apply {
@@ -143,6 +174,23 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun addItem(value: String) {
+        val item = TextView(this).apply {
+            text = value
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(panel)
+        }
+
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.bottomMargin = 9
+        list.addView(item, params)
+    }
+
     private fun hasPermissions(): Boolean {
         return Build.VERSION.SDK_INT < 31 ||
             (
@@ -155,7 +203,7 @@ class MainActivity : Activity() {
 
     private fun startScan() {
         if (Build.VERSION.SDK_INT < 31) {
-            status.text = "Diese Beta benötigt Android 12 oder neuer."
+            status.text = "Android 12 oder neuer benötigt."
             return
         }
 
@@ -192,9 +240,7 @@ class MainActivity : Activity() {
                         val device = result.device
                         foundDevices[device.address] = device
 
-                        runOnUiThread {
-                            showDevices()
-                        }
+                        runOnUiThread { showDevices() }
                     } catch (_: SecurityException) {
                         runOnUiThread {
                             status.text = "Bluetooth-Berechtigung fehlt."
@@ -213,9 +259,7 @@ class MainActivity : Activity() {
             status.text = "Suche läuft ..."
             scanButton.text = "Suche läuft ..."
 
-            scanButton.postDelayed({
-                stopScan()
-            }, 12000)
+            scanButton.postDelayed({ stopScan() }, 12000)
 
         } catch (e: Exception) {
             status.text = "Fehler: ${e.message}"
@@ -232,27 +276,14 @@ class MainActivity : Activity() {
                 "Bluetooth-Gerät"
             }
 
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(14, 12, 14, 12)
-                setBackgroundColor(panel)
-            }
+            addItem("$name\n$address")
 
-            row.addView(label(name, 16, Color.WHITE))
-            row.addView(label(address, 12, Color.LTGRAY))
-
-            val connectButton = Button(this).apply {
+            val button = Button(this).apply {
                 text = "Mit diesem Gerät verbinden"
                 isAllCaps = false
-                setOnClickListener {
-                    connectDevice(device)
-                }
+                setOnClickListener { connectDevice(device) }
             }
-
-            row.addView(connectButton)
-            list.addView(row)
-
-            addSpace(list, 10)
+            list.addView(button)
         }
     }
 
@@ -265,6 +296,7 @@ class MainActivity : Activity() {
         stopScan()
 
         try {
+            gatt?.disconnect()
             gatt?.close()
             gatt = null
 
@@ -276,17 +308,14 @@ class MainActivity : Activity() {
                 gattCallback,
                 BluetoothDevice.TRANSPORT_LE
             )
-
         } catch (e: Exception) {
-            status.text = "Verbindung fehlgeschlagen: ${e.message}"
+            status.text = "Verbindungsfehler: ${e.message}"
         }
     }
 
     private fun stopScan() {
         try {
-            scanCallback?.let {
-                scanner?.stopScan(it)
-            }
+            scanCallback?.let { scanner?.stopScan(it) }
         } catch (_: SecurityException) {
         }
 
