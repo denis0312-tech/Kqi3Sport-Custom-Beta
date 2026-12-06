@@ -1,4 +1,3 @@
-
 pluginManagement {
     repositories {
         google()
@@ -15,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KQi3SportBeta"
-include(":app")
+rootProject.name = 'KQi3Sport-Custom-Beta'
+include ':app'
